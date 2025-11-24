@@ -13,8 +13,8 @@ from ..domain.events import (
     FreezeToggled,
 )
 
-from KiCadPartsSyncer.infrastructure.git.repo_status_poller import RepoStatusPoller
-from KiCadPartsSyncer.infrastructure.git import repo_puller, repo_pusher
+from KiCadTeamLibrariesClient.infrastructure.git.repo_status_poller import RepoStatusPoller
+from KiCadTeamLibrariesClient.infrastructure.git import repo_puller, repo_pusher
 
 
 class _GitOpResultDispatcher(QObject):

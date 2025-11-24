@@ -11,7 +11,7 @@ try:
 except Exception:
     win_clickthrough = None
 
-from KiCadPartsSyncer.infrastructure.system.settings_opener import open_settings_in_editor
+from KiCadTeamLibrariesClient.infrastructure.system.settings_opener import open_settings_in_editor
 
 class Overlay(QWidget):
     """

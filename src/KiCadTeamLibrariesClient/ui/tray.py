@@ -27,7 +27,7 @@ class Tray:
 
         icon = QIcon(str(icon_path))
         self.tray = QSystemTrayIcon(icon, self.app)
-        self.tray.setToolTip("KiCad Parts Syncer")
+        self.tray.setToolTip("KiCad Team Libraries Client")
 
         self.menu = QMenu()
 

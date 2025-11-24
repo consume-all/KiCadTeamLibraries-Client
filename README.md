@@ -1,4 +1,4 @@
-# KiCad Parts Syncer (A Windows KiCad Widget)
+# KiCadTeamLibraries (Client)
 
 ## Features (v0 skeleton)
 - Endpoint detection (IPC path or process fallback)
