@@ -1,8 +1,9 @@
 # KiCadTeamLibraries (Client)
 
-## Features (v0 skeleton)
+## Features
 - Endpoint detection (IPC path or process fallback)
 - Overlay UI (PySide6) + tray
+- Automatic Git Commit, Push, and Pull
 
 ## Quick start (dev)
 
@@ -14,7 +15,7 @@ python -m venv .venv
 pip install -r requirements.txt
 
 # Run
-python -m companion.app.main
+python .\run.py
 ```
 
 ## Project layout
