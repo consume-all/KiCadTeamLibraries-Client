@@ -4,50 +4,33 @@ import json
 from pathlib import Path
 from typing import Any, Dict, Tuple, Optional
 
-# Layout:
-#   ProjectRoot/
-#     src/
-#       KiCadPartsSyncer/
-#         settings.json        <-- expected here
-#         infrastructure/
-#           system/
-#             config.py        <-- this file
+from .models import (
+    Settings,
+    GitSettings,
+    RepositorySettings,
+    FeatureFlags,
+    CloudSettings,
+    CloudEndpoints
+)
 
-_PACKAGE_ROOT = Path(__file__).resolve().parents[2]
+_PACKAGE_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_SETTINGS_PATH = _PACKAGE_ROOT / "settings.json"
 
 # Repo poll interval configuration (centralized here)
-DEFAULT_REPO_POLL_INTERVAL_SECONDS = 150
+DEFAULT_REPO_POLL_INTERVAL_SECONDS = 60
 MIN_REPO_POLL_INTERVAL_SECONDS = 30
 
 
 def load_settings(settings_path: Path | None = None) -> Dict[str, Any]:
     """
-    Load the KiCadPartsSyncer settings.json.
+    Load the KiCadTeamLibrariesClient settings.json.
 
-    Expected (minimal) structure for SSH/system-Git setups:
-
-        {
-          "repoPollIntervalSeconds": 60,          # optional
-          "repository": {
-            "name": "KiCadPartsLibrary",
-            "localPath": "C:\\dev\\work\\KiCadPartsLibraries",
-            "remoteName": "origin",               # optional, defaults to 'origin'
-            "remoteUrl": "https://github.com/..." # optional, metadata only
-            // "auth": { ... }                    # optional legacy HTTPS/PAT config
-          }
-        }
-
-    Notes
-    -----
-    - 'auth' is now optional and only used by legacy HTTPS/PAT-based flows.
-      For SSH-based setups (recommended), 'auth' can be omitted entirely.
     """
     path = settings_path or DEFAULT_SETTINGS_PATH
 
     if not path.is_file():
         raise RuntimeError(
-            "KiCadPartsSyncer settings.json not found at: {0}".format(path)
+            "KiCadTeamLibrariesClient settings.json not found at: {0}".format(path)
         )
 
     try:
@@ -55,12 +38,12 @@ def load_settings(settings_path: Path | None = None) -> Dict[str, Any]:
             data = json.load(f)
     except json.JSONDecodeError as exc:
         raise RuntimeError(
-            "Invalid JSON in KiCadPartsSyncer settings file: {0}".format(path)
+            "Invalid JSON in KiCadTeamLibrariesClient settings file: {0}".format(path)
         ) from exc
 
     if not isinstance(data, dict):
         raise RuntimeError(
-            "Root of KiCadPartsSyncer settings.json must be an object/dict."
+            "Root of KiCadTeamLibrariesClient settings.json must be an object/dict."
         )
 
     return data
@@ -78,7 +61,7 @@ def get_repository_auth(settings: Dict[str, Any]) -> Tuple[str, str]:
     - If 'repository.auth' exists and has 'credential_target' and 'username',
       those values are returned.
     - If it is missing or incomplete, we return sensible defaults:
-          target  = "KiCadPartsSyncer:Git"
+          target  = "Repository:Git"
           username = ""
       so callers that still use this helper won't crash, but the values are
       effectively placeholders.
@@ -87,15 +70,16 @@ def get_repository_auth(settings: Dict[str, Any]) -> Tuple[str, str]:
     -------
     (credential_target, username)
     """
-    repo_cfg = settings.get("repository") or {}
+    git_cfg = settings.get("git") or {}
+    repo_cfg = git_cfg.get("repository") or {}
     auth_cfg = repo_cfg.get("auth") or {}
 
-    target = auth_cfg.get("credential_target", "KiCadPartsSyncer:Git")
+    target = auth_cfg.get("credential_target", "Repository:Git")
     username = auth_cfg.get("username", "")
 
     # Normalize to strings
     if not isinstance(target, str):
-        target = "KiCadPartsSyncer:Git"
+        target = "Repository:Git"
     if not isinstance(username, str):
         username = ""
 
@@ -108,10 +92,10 @@ def get_repository_local_path(settings: Dict[str, Any]) -> Path:
 
     Supports absolute or relative paths.
     Relative paths are resolved against the project root
-    (parent of 'src' that contains KiCadPartsSyncer).
+    (parent of 'src' that contains KiCadTeamLibrariesClient).
     """
     try:
-        path_str = settings["repository"]["localPath"]
+        path_str = settings["git"]["repository"]["localPath"]
     except KeyError as exc:
         raise RuntimeError(
             "Missing 'repository.localPath' in settings.json"
@@ -146,7 +130,8 @@ def get_repository_remote_name(settings: Dict[str, Any]) -> str:
     - Legacy key:     repository.remote
     - If both are missing/invalid, defaults to 'origin'.
     """
-    repo_cfg = settings.get("repository") or {}
+    git_cfg = settings.get("git") or {}
+    repo_cfg = git_cfg.get("repository") or {}
 
     # Preferred new key
     remote = repo_cfg.get("remoteName")
@@ -173,7 +158,8 @@ def get_repo_poll_interval_seconds(
     Return normalized poll interval (seconds) for repo status checks.
 
     Source of truth:
-      - Root-level 'repoPollIntervalSeconds' in settings.json.
+        - 'git.repoPollIntervalSeconds' in settings.json.
+
 
     Behavior:
       - If settings is None, this will load settings.json.
@@ -192,7 +178,8 @@ def get_repo_poll_interval_seconds(
             # "unknown" status and yellow HUD.
             return DEFAULT_REPO_POLL_INTERVAL_SECONDS
 
-    raw = settings.get(
+    git_cfg = settings.get("git") or {}
+    raw = git_cfg.get(
         "repoPollIntervalSeconds",
         DEFAULT_REPO_POLL_INTERVAL_SECONDS
     )
@@ -206,3 +193,47 @@ def get_repo_poll_interval_seconds(
         interval = MIN_REPO_POLL_INTERVAL_SECONDS
 
     return interval
+
+def load_typed_settings(path: Optional[Path] = None) -> Settings:
+    raw = load_settings(path)
+
+    git_cfg = raw.get("git") or {}
+    repo_cfg = git_cfg.get("repository") or {}
+
+    repo_settings = RepositorySettings(
+        name=str(repo_cfg.get("name", "")),
+        local_path=get_repository_local_path(raw),
+        remote_url=repo_cfg.get("remoteUrl", ""),
+        remote_name=get_repository_remote_name(raw)
+    )
+
+    git_settings = GitSettings(
+        repo_poll_interval_seconds=get_repo_poll_interval_seconds(raw),
+        repository=repo_settings
+    )
+
+    features_cfg = raw.get("features") or {}
+    feature_flags = FeatureFlags(
+        git_enabled=bool(features_cfg.get("gitEnabled", True)),
+        collab_enabled=bool(features_cfg.get("collabEnabled", False)),
+        db_enabled=bool(features_cfg.get("dbEnabled", False))
+    )
+
+    cloud_cfg = raw.get("cloud") or {}
+    endpoints_cfg = cloud_cfg.get("endpoints") or {}
+
+    cloud_endpoints = CloudEndpoints(
+        live_edits_heartbeat=str(endpoints_cfg.get("liveEditsHeartbeat", ""))
+    )
+
+    cloud_settings = CloudSettings(
+        enabled=bool(cloud_cfg.get("enabled", False)),
+        base_url=str(cloud_cfg.get("baseUrl", "") or ""),
+        endpoints=cloud_endpoints
+    )
+
+    return Settings(
+        git=git_settings,
+        features=feature_flags,
+        cloud=cloud_settings
+    )

@@ -1,9 +1,23 @@
 {
-  "repoPollIntervalSeconds": 60,
-  "repository": {
-    "name": "KiCadPartsLibrary",
-    "localPath": "C:\\dev\\work\\KiCadPartsLibraries",
-    "remoteUrl": "https://github.com/cellular-tracking-technologies/KiCadLibraries.git",
-    "remoteName": "origin"
+  "git" : {
+    "repoPollIntervalSeconds": 60,
+    "repository": {
+      "name": "KiCadPartsLibrary-Sandbox",
+      "localPath": "C:\\dev\\work\\KiCadPartsLibraries-Sandbox",
+      "remoteUrl": "git@github.com:mnolz/KiCadLibraries-Sandbox.git",
+      "remoteName": "origin"
+    }
+  },
+  "features": {
+    "gitEnabled" : true,
+    "collabEnabled": true,
+    "dbEnabled": false
+  },
+  "cloud": {
+    "enabled": true,
+    "baseUrl": "",
+    "endpoints": {
+      "liveEditsHeartbeat": "?action=live-edits-heartbeat"
+    }
   }
 }

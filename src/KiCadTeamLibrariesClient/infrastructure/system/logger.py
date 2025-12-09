@@ -5,7 +5,7 @@ import json
 class Logger:
     def _emit(self, level, event, message, ctx):
         ts = _dt.datetime.utcnow().isoformat() + "Z"
-        line = {"ts": ts, "level": level, "event": event, "msg": message, "ctx": ctx or {}}
+        line = {"ts": ts, "msg_type": level, "event": event, "msg": message, "ctx": ctx or {}}
         print(json.dumps(line))
 
     def info(self, event, message, ctx=None):

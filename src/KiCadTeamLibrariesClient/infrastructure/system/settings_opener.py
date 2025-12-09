@@ -4,7 +4,7 @@ import subprocess
 import shutil
 from pathlib import Path
 
-from . import config
+from KiCadTeamLibrariesClient.config.loader import DEFAULT_SETTINGS_PATH
 
 
 def _get_settings_path() -> Path:
@@ -14,7 +14,7 @@ def _get_settings_path() -> Path:
     Uses config.DEFAULT_SETTINGS_PATH, which is:
         ProjectRoot/src/KiCadPartsSyncer/settings.json
     """
-    return config.DEFAULT_SETTINGS_PATH
+    return DEFAULT_SETTINGS_PATH
 
 
 def open_settings_in_editor() -> None:

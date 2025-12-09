@@ -29,6 +29,11 @@ from .orchestrator import Orchestrator
 # ---- app-level helpers ----
 from .hotkeys import install_global_hotkeys
 
+# --- KiCad infrastructure: window scanning + save detection + routing ---
+from ..infrastructure.kicad.window_scanner import WindowScanner
+from ..infrastructure.kicad.save_detector import SaveDetector
+from ..infrastructure.kicad.auto_save_router import AutoSaveRouter
+from pathlib import Path
 
 def _qt_bootstrap(app: QApplication) -> None:
     app.setQuitOnLastWindowClosed(False)
@@ -70,10 +75,16 @@ def main() -> int:
     tray = Tray(app, overlay, hub)
 
     # ---- tiny service bag for Orchestrator ----
-    class _Sv(object):
-        pass
+    class ServiceBag(object):
+        def __init__(self, app, log, hub, endpoint, overlay, tray):
+            self.app = app
+            self.log = log
+            self.hub = hub
+            self.endpoint = endpoint
+            self.overlay = overlay
+            self.tray = tray
 
-    sv = _Sv()
+    sv = ServiceBag(app, log, hub, endpoint, overlay, tray)
     sv.app = app
     sv.log = log
     sv.hub = hub
@@ -83,6 +94,21 @@ def main() -> int:
 
     # ---- orchestrator wiring ----
     orch = Orchestrator(sv)
+
+    auto_save_router = AutoSaveRouter(
+        repo_root = Path(orch._settings.git.repository.local_path),
+        log = log,
+        on_save_event = orch.on_save_event
+    )
+    save_detector = SaveDetector(
+        on_symbol_saved = auto_save_router.handle_symbol_saved,
+        on_footprint_saved = auto_save_router.handle_footprint_saved
+    )
+    window_scanner = WindowScanner(
+        log = log,
+        interval = 1.0,
+        on_snapshot = save_detector.on_snapshot
+    )
 
     hub.subscribe(EndpointAppeared, orch.on_endpoint_appeared)
     hub.subscribe(EndpointVanished, orch.on_endpoint_vanished)
@@ -104,6 +130,7 @@ def main() -> int:
 
     # ---- run ----
     endpoint.start()
+    window_scanner.start()
     return app.exec()
 
 

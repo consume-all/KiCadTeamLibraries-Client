@@ -1,88 +1,50 @@
 from __future__ import annotations
 
-import sys
-import time
-import threading
-import subprocess
-from typing import Callable, Optional
-from pathlib import Path
+from typing import Callable
 
-from ..system.config import get_repo_poll_interval_seconds
-
-# repo_status_poller.py is at: src/KiCadPartsSyncer/infrastructure/git/
-# We want cwd=src so that `-m KiCadPartsSyncer....` works.
-SRC_ROOT = Path(__file__).resolve().parents[3]
-
+from ...config.loader import get_repo_poll_interval_seconds
+from .remote_checker import check_remote_status
+from ...domain.git_status import GitStatus
+from ..system.background_task import BackgroundTask
 
 class RepoStatusPoller(object):
     """
-    Periodically runs `KiCadPartsSyncer.infrastructure.git.remote_checker`
-    and reports a normalized status string via a callback:
-
-        'unknown'  -> not configured / cannot check / error
-        'clean'    -> repo in sync with remote
-        'diverged' -> local and/or remote is ahead / diverged / detached
-
-    Responsibilities:
-      - Own background thread + interval.
-      - Never depend on Qt or UI.
-      - Never crash the app on errors.
+    Periodically runs `...remote_checker.check_remote_status`
+    and reports a GitStatus snapshot via a callback.
     """
 
-    def __init__(self, on_status: Callable[[str], None]) -> None:
+    def __init__(self, log, on_status: Callable[[GitStatus], None]) -> None:
         if on_status is None:
             raise ValueError("on_status callback must not be None.")
 
         self._on_status = on_status
-        self._interval = get_repo_poll_interval_seconds()
-        self._stop = threading.Event()
-        self._thread = None  # type: Optional[threading.Thread]
+        self._log = log
+        self._interval = float(get_repo_poll_interval_seconds())
+        self._task = BackgroundTask(
+            name = "RepoStatusPoller",
+            interval = self._interval,
+            log = self._log,
+            tick = self._tick
+        )
 
     # ---------- lifecycle ----------
 
     def start(self) -> None:
-        """
-        Start the background loop (idempotent).
-
-        Safe to call multiple times; a new thread is only started if
-        there isn't one already running.
-        """
-        if self._thread is not None and self._thread.is_alive():
-            return
-
-        self._stop.clear()
-        self._thread = threading.Thread(
-            target=self._run_loop,
-            name="RepoStatusPoller",
-            daemon=True,
-        )
-        self._thread.start()
+        self._safe_report(GitStatus.unknown("Repo status not checked yet."))
+        self._log.info("RepoStatusPoller", "RepoStatusPoller_Started", {})
+        self._task.start()
 
     def stop(self) -> None:
-        """
-        Signal the background loop to stop.
-
-        A future start() call will spin up a fresh thread.
-        """
-        self._stop.set()
+        self._task.stop()
+        self._log.info("RepoStatusPoller", "RepoStatusPoller_Stopped", {})
 
     # ---------- internals ----------
 
-    def _run_loop(self) -> None:
-        # Initial notification so consumers have a known starting point.
-        self._safe_report("unknown")
+    def _tick(self) -> None:
+        status = self._check_once()
+        self._safe_report(status)
 
-        while not self._stop.is_set():
-            status = self._check_once()
-            self._safe_report(status)
-
-            # Sleep in 1s chunks so stop() is responsive.
-            remaining = self._interval
-            while remaining > 0 and not self._stop.is_set():
-                time.sleep(1.0)
-                remaining -= 1
-
-    def _safe_report(self, status: str) -> None:
+    def _safe_report(self, status: GitStatus) -> None:
         """Invoke the callback; swallow any exceptions."""
         try:
             self._on_status(status)
@@ -90,67 +52,14 @@ class RepoStatusPoller(object):
             # Consumer issues must not kill this thread.
             pass
 
-    def _check_once(self) -> str:
+    def _check_once(self) -> GitStatus:
         """
-        Invoke remote_checker via subprocess and interpret its output.
+        Invoke remote_checker.check_remote_status and return its GitStatus.
 
-        Rules:
-          - Non-zero exit           -> 'unknown'
-          - 'status: clean'         -> 'clean'
-          - 'status: ahead/behind/diverged' -> 'diverged'
-          - 'detached head'         -> 'diverged'
-          - Generic ahead/behind/diverg*   -> 'diverged'
-          - Generic up-to-date/in sync     -> 'clean'
-          - Otherwise (exit 0)      -> 'clean' (safe fallback)
+        Any unexpected exceptions are mapped to GitStatus.error so that
+        the poller never crashes its thread.
         """
         try:
-            cmd = [
-                sys.executable,
-                "-m",
-                "KiCadPartsSyncer.infrastructure.git.remote_checker",
-            ]
-
-            completed = subprocess.run(
-                cmd,
-                capture_output=True,
-                text=True,
-                timeout=60,
-                cwd=str(SRC_ROOT),
-            )
-
-            if completed.returncode != 0:
-                return "unknown"
-
-            text = ((completed.stdout or "") + (completed.stderr or "")).lower()
-
-            # Detached HEAD explicitly => treat as diverged / non-clean.
-            if "detached" in text and "head" in text:
-                return "diverged"
-
-            # Explicit machine-style markers (preferred).
-            if "status: clean" in text or "status=clean" in text:
-                return "clean"
-
-            if (
-                "status: ahead" in text
-                or "status=ahead" in text
-                or "status: behind" in text
-                or "status=behind" in text
-                or "status: diverged" in text
-                or "status=diverged" in text
-            ):
-                return "diverged"
-
-            # Generic wording from human-readable messages.
-            if "ahead" in text or "behind" in text or "diverg" in text:
-                return "diverged"
-
-            if "up-to-date" in text or "up to date" in text or "in sync" in text:
-                return "clean"
-
-            # If remote_checker exited 0 but we didn't match anything scary,
-            # assume "clean" rather than leaving HUD stuck at unknown.
-            return "clean"
-
-        except Exception:
-            return "unknown"
+            return check_remote_status()
+        except Exception as ex:
+            return GitStatus.error("Git status check failed: {}".format(ex))

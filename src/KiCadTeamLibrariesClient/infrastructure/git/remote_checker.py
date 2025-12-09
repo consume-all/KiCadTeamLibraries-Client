@@ -7,12 +7,14 @@ from urllib.parse import urlparse, urlunparse
 
 import git  # type: ignore
 
-from ..system.config import (
+from ...config.loader import (
     load_settings,
     get_repository_local_path,
     get_repository_remote_name,
     DEFAULT_SETTINGS_PATH,
 )
+
+from ...domain.git_status import GitStatus, GitState
 
 # ---------------------------------------------------------------------------
 # Internal helpers
@@ -65,9 +67,11 @@ def _ahead_behind(repo: git.Repo, local_ref: str, remote_ref: str) -> Tuple[int,
 # ---------------------------------------------------------------------------
 
 
-def check_remote_status(explicit_repo_path: Optional[Path] = None) -> None:
+def check_remote_status(explicit_repo_path: Optional[Path] = None) -> GitStatus:
     """
     Fetch remote updates for the configured repository and report sync status.
+
+    Returns a GitStatus (use to print a string)
 
     Uses settings.json:
         repository.name
@@ -76,13 +80,8 @@ def check_remote_status(explicit_repo_path: Optional[Path] = None) -> None:
 
     Auth
     ----
-    This function no longer uses any explicit credentials or PATs.
-    It relies entirely on the underlying Git/SSH configuration (e.g. your
+    This function relies entirely on the underlying Git/SSH configuration (e.g. your
     SSH key in ~/.ssh and .git/config remote URL like git@github.com:...).
-
-    Emits:
-        [Git] ...
-        status: clean|ahead|behind|diverged
     """
 
     # ----- load config -----
@@ -92,7 +91,7 @@ def check_remote_status(explicit_repo_path: Optional[Path] = None) -> None:
         repo_cfg = settings["repository"]
         repo_name = repo_cfg["name"]
     except KeyError as exc:
-        raise RuntimeError("Missing 'repository.name' in settings.json") from exc
+        return GitStatus.error("Missing 'repository.name' in settings.json")
 
     # ----- repo path -----
     if explicit_repo_path is not None:
@@ -102,7 +101,7 @@ def check_remote_status(explicit_repo_path: Optional[Path] = None) -> None:
 
     repo_path = Path(repo_path)
     if not repo_path.is_dir():
-        raise RuntimeError(
+        return GitStatus.error(
             "Configured repository path does not exist or is not a directory: {}".format(
                 repo_path
             )
@@ -112,12 +111,12 @@ def check_remote_status(explicit_repo_path: Optional[Path] = None) -> None:
     try:
         repo = git.Repo(str(repo_path))
     except Exception as exc:
-        raise RuntimeError(
-            "Failed to open git repository at '{}'".format(repo_path)
-        ) from exc
+        return GitStatus.error(
+            "Failed to open git repository at '{}': {}".format(repo_path, exc)
+        )
 
     if repo.bare:
-        raise RuntimeError(
+        return GitStatus.error(
             "Repository at '{}' is bare; expected a working copy.".format(repo_path)
         )
 
@@ -138,26 +137,24 @@ def check_remote_status(explicit_repo_path: Optional[Path] = None) -> None:
     # ----- detached HEAD handling -----
     # If HEAD is detached, we treat it as "diverged"/non-clean for HUD purposes.
     if getattr(repo, "head", None) is not None and repo.head.is_detached:
-        print(
-            "[Git] Repository '{}' at '{}' is in a DETACHED HEAD state; "
+        return GitStatus.dirty(
+            "Repository '{}' at '{}' is in a DETACHED HEAD state; "
             "treating as diverged from '{}'.".format(
                 repo_name,
                 repo_path,
                 remote_name,
             )
         )
-        print("status: diverged")
-        return
 
     # Determine current branch (now safe: not detached)
     try:
         branch = repo.active_branch.name
     except TypeError as exc:
         # Fallback safety net; should be covered by is_detached above.
-        raise RuntimeError(
+        return GitStatus.error(
             "Repository at '{}' is in a detached HEAD state; "
-            "cannot determine current branch.".format(repo_path)
-        ) from exc
+            "cannot determine current branch: {}".format(repo_path, exc)
+        )
 
     # ----- fetch using existing Git/SSH credentials -----
     try:
@@ -171,9 +168,9 @@ def check_remote_status(explicit_repo_path: Optional[Path] = None) -> None:
             )
             remote.fetch(prune=True)
     except Exception as exc:
-        raise RuntimeError(
+        return GitStatus.error(
             "Failed to fetch from remote '{}': {}".format(display_url, exc)
-        ) from exc
+        )
 
     # ----- compare local vs remote -----
     local_ref = "HEAD"
@@ -183,45 +180,42 @@ def check_remote_status(explicit_repo_path: Optional[Path] = None) -> None:
     try:
         repo.commit(remote_ref)
     except Exception as exc:
-        raise RuntimeError(
+        return GitStatus.error(
             "Remote branch '{}' not found after fetch. "
             "Check that the remote has this branch.".format(remote_ref)
-        ) from exc
+        )
 
     ahead, behind = _ahead_behind(repo, local_ref, remote_ref)
 
     if ahead == 0 and behind == 0:
-        print(
-            "[Git] '{}' at '{}' is up to date with {}.".format(
+        return GitStatus.clean(
+            "'{}' at '{}' is up to date with {}.".format(
                 repo_name,
                 repo_path,
                 remote_ref,
             )
         )
-        print("status: clean")
     elif ahead > 0 and behind == 0:
-        print(
-            "[Git] '{}' local repo is AHEAD of {} by {} commit(s). "
+        return GitStatus.dirty(
+            "'{}' local repo is AHEAD of {} by {} commit(s). "
             "You may want to push.".format(
                 repo_name,
                 remote_ref,
                 ahead,
             )
         )
-        print("status: ahead")
     elif ahead == 0 and behind > 0:
-        print(
-            "[Git] '{}' local repo is BEHIND {} by {} commit(s). "
+        return GitStatus.dirty(
+            "'{}' local repo is BEHIND {} by {} commit(s). "
             "You may want to pull.".format(
                 repo_name,
                 remote_ref,
                 behind,
             )
         )
-        print("status: behind")
     else:
-        print(
-            "[Git] '{}' local and {} have DIVERGED "
+        return GitStatus.dirty(
+            "'{}' local and {} have DIVERGED "
             "(ahead by {}, behind by {}). Manual reconciliation required.".format(
                 repo_name,
                 remote_ref,
@@ -229,7 +223,6 @@ def check_remote_status(explicit_repo_path: Optional[Path] = None) -> None:
                 behind,
             )
         )
-        print("status: diverged")
 
 
 # ---------------------------------------------------------------------------
@@ -242,9 +235,10 @@ if __name__ == "__main__":
     if len(sys.argv) > 1:
         explicit = Path(sys.argv[1])
 
-    try:
-        check_remote_status(explicit)
-    except Exception as exc:  # pragma: no cover
-        print("[GitRemoteChecker] ERROR:", exc)
-        # Non-zero so RepoStatusPoller returns 'unknown' (yellow) on errors.
+    status = check_remote_status(explicit)
+    print("[GitRemoteChecker]", status.state.value, "-", status.message or "")
+
+    if status.state is GitState.ERROR:
+        # Non-zero so legacy callers / scripts can treat this as failure.
         sys.exit(1)
+    sys.exit(0)
