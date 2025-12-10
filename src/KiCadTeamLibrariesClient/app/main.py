@@ -26,9 +26,6 @@ from ..domain.events import (
 )
 from .orchestrator import Orchestrator
 
-# ---- app-level helpers ----
-from .hotkeys import install_global_hotkeys
-
 # --- KiCad infrastructure: window scanning + save detection + routing ---
 from ..infrastructure.kicad.window_scanner import WindowScanner
 from ..infrastructure.kicad.save_detector import SaveDetector
@@ -57,7 +54,7 @@ def main() -> int:
     endpoint = EndpointDetector(hub, log)
 
     # ---- overlay ----
-    overlay = Overlay(hub)
+    overlay = Overlay()
 
     # Defensive: if appear_idle blows up, ensure no zombie window.
     try:
@@ -124,9 +121,6 @@ def main() -> int:
         orch.enter_dormant()
     except Exception:
         pass
-
-    # ---- global hotkeys ----
-    install_global_hotkeys(app, overlay, log)
 
     # ---- run ----
     endpoint.start()
