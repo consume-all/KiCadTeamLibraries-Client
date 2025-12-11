@@ -15,7 +15,7 @@ class AutoGitRunnerError(RuntimeError):
         self._stage = stage
         self._message = message
 
-class AutoGitRunner:
+class AutoPushRunner:
     def __init__(self, repo_root: Path, remote_name: str = "origin") -> None:
         if not isinstance(repo_root, Path):
             raise ValueError("'repo_root' must be of type 'pathlib.Path'.")

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Callable, Iterable, Dict
 
-from .window_scanner import LocalEditorWindow
+from .editor_scanner import LocalEditorWindow
 
 SymbolSavedCallback = Callable[[str], None]
 FootprintSavedCallback = Callable[[str], None]
@@ -23,45 +23,9 @@ class SaveDetector:
         self._prev_symbol_dirty: Dict[str, bool] = {}
         self._prev_footprint_dirty: Dict[str, bool] = {}
 
-    # def on_snapshot(self, windows: Iterable[LocalEditorWindow]) -> None:
-    #     """
-    #     Called by WindowScanner on each snapshot.
-
-    #     """
-    #     current_symbol_dirty: Dict[str, bool] = {}
-    #     current_footprint_dirty: Dict[str, bool] = {}
-
-    #     for w in windows:
-    #         part_id = w.kicad_part_id
-    #         if not part_id:
-    #             continue
-    #         if w.editor_type == "Symbol":
-    #             was_dirty = current_symbol_dirty.get(part_id, False)
-    #             current_symbol_dirty[part_id] = was_dirty or w.is_dirty
-    #         elif w.editor_type == "Footprint":
-    #             was_dirty = current_footprint_dirty.get(part_id, False)
-    #             current_footprint_dirty[part_id] = was_dirty or w.is_dirty
-
-    #     for part_id, was_dirty in self._prev_symbol_dirty.items():
-    #         if not was_dirty:
-    #             continue
-    #         now_dirty = current_symbol_dirty.get(part_id, False)
-    #         if was_dirty and not now_dirty:
-    #             self._emit_symbol_saved(part_id)
-
-    #     for part_id, was_dirty in self._prev_footprint_dirty.items():
-    #         if not was_dirty:
-    #             continue
-    #         now_dirty = current_footprint_dirty.get(part_id, False)
-    #         if was_dirty and not now_dirty:
-    #             self._emit_footprint_saved(part_id)
-
-    #     self._prev_symbol_dirty = current_symbol_dirty
-    #     self._prev_footprint_dirty = current_footprint_dirty
-
     def on_snapshot(self, windows: Iterable[LocalEditorWindow]) -> None:
         """
-        Called by WindowScanner on each snapshot.
+        Called by EditorScanner on each snapshot.
         """
         windows = list(windows)
 

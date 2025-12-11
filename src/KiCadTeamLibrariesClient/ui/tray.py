@@ -16,10 +16,14 @@ class Tray:
     Ensures a valid icon + setVisible(True) so it actually appears.
     """
 
-    def __init__(self, app: QApplication, overlay, hub):
+    def __init__(self, app: QApplication, overlay, hub, show_overlay_menu_item: bool = True):
+        if not isinstance(show_overlay_menu_item, bool):
+            raise ValueError("'show_overlay_menu_item' must be of type 'bool'")
+
         self.app = app
         self.overlay = overlay
         self.hub = hub
+        self._show_overlay_menu_item = show_overlay_menu_item
 
         # Resolve icon path relative to this file
         base_dir = Path(__file__).resolve().parent
@@ -31,16 +35,17 @@ class Tray:
 
         self.menu = QMenu()
 
-        a_center = QAction("Show HUD", self.menu)  # shows in center of screen
-        # WAS: a_center.triggered.connect(self.overlay.show_centered)
-        a_center.triggered.connect(self._show_centered)
-        self.menu.addAction(a_center)
-
-        a_hide = QAction("Hide HUD", self.menu)
-        a_hide.triggered.connect(self.overlay.hide_overlay)
-        self.menu.addAction(a_hide)
-
-        self.menu.addSeparator()
+        if self._show_overlay_menu_item:
+            a_center = QAction("Show Overlay", self.menu)  # shows in center of screen
+            a_center.triggered.connect(self._show_centered)
+            self.menu.addAction(a_center)
+    
+            a_hide = QAction("Hide Overlay", self.menu)
+            a_hide.triggered.connect(self.overlay.hide_overlay)
+            self.menu.addAction(a_hide)
+    
+            self.menu.addSeparator()
+        
 
         a_quit = QAction("Quit", self.menu)
         a_quit.triggered.connect(self.app.quit)

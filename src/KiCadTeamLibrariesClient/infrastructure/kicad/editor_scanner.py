@@ -21,14 +21,14 @@ class LocalEditorWindow:
     kicad_part_id: Optional[str]
     is_dirty: bool
 
-class WindowScanner:
+class EditorScanner:
     def __init__(self, log: Logger, interval: float = 1.0, on_snapshot: Optional[Callable[[List[LocalEditorWindow]], None]] = None) -> None:
         self._log = log
         self._interval = float(interval)
         self._on_snapshot = on_snapshot
         self._last_snapshot: Dict[int, LocalEditorWindow] = {}
         self._task = BackgroundTask(
-            name = "WindowScanner",
+            name = "EditorScanner",
             interval = self._interval,
             log = self._log,
             tick = self._tick
@@ -61,13 +61,6 @@ class WindowScanner:
             if editor_type is None:
                 return True
 
-            #debugging
-            # self._log.info(
-            #     "window_scanner",
-            #     "editor_window",
-            #     {"hwnd": hwnd, "title": title, "editor_type": editor_type},
-            # )
-
             results.append((hwnd, title, editor_type))
             return True
         
@@ -77,11 +70,6 @@ class WindowScanner:
         for hwnd, title, editor_type in results:
             win = self._parse_editor_window(hwnd, title, editor_type)
             windows.append(win)
-
-        # for w in windows:
-        #     self._log.info("window_scanner", "parsed_window", {"title": w.title, "lib_id": w.kicad_part_id, "dirty": w.is_dirty})
-
-        # self._log.info("window_scanner", "raw_window_count", {"count": len(windows)})
 
         return windows
 
@@ -145,7 +133,7 @@ class WindowScanner:
         """
 
         try:
-            _thread_id, pid = win32process.GetWindowThreadProcessId(hwnd)
+            _ , pid = win32process.GetWindowThreadProcessId(hwnd)
         except Exception:
             return False
         
@@ -204,7 +192,7 @@ if __name__ == "__main__":
     def on_snapshot(windows: List[LocalEditorWindow]) -> None:
         titles = [w.title for w in windows]
         log.info(
-            "window_scanner",
+            "editor_scanner",
             "snapshot_changed",
             {
                 "count": len(windows),
@@ -212,8 +200,8 @@ if __name__ == "__main__":
             }
         )
 
-    scanner = WindowScanner(log = log, interval = 1.0, on_snapshot = on_snapshot)
-    log.info("window_scanner", "harness_starting", {})
+    scanner = EditorScanner(log = log, interval = 1.0, on_snapshot = on_snapshot)
+    log.info("editor_scanner", "harness_starting", {})
     scanner.start()
 
     try:
@@ -222,7 +210,7 @@ if __name__ == "__main__":
             time.sleep(1.0)
 
     except KeyboardInterrupt:
-        log.info("window_scanner", "harness_stopping", {})
+        log.info("editor_scanner", "harness_stopping", {})
     
     finally:
         scanner.stop()

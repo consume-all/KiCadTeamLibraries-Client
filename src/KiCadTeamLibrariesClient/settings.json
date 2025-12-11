@@ -1,23 +1,73 @@
 {
-  "git" : {
-    "repoPollIntervalSeconds": 60,
+  "application": {
+    "runOnStartup": true
+  },
+
+  "git": {
+    "enabled": true,
+    "autoPushEnabled": true,
+    "autoPullEnabled": true,
+    "autoCommitEnabled": true,
+    "fetchIntervalMs": 10000,
+    "checkCommitQueueIntervalMs": 1000,
     "repository": {
       "name": "KiCadPartsLibrary-Sandbox",
       "localPath": "C:\\dev\\work\\KiCadPartsLibraries-Sandbox",
       "remoteUrl": "git@github.com:mnolz/KiCadLibraries-Sandbox.git",
-      "remoteName": "origin"
+      "remoteName": "origin",
+      "branchName": "main"
     }
   },
-  "features": {
-    "gitEnabled" : true,
-    "collabEnabled": true,
-    "dbEnabled": false
-  },
-  "cloud": {
+
+  "kiCad": {
     "enabled": true,
-    "baseUrl": "",
-    "endpoints": {
-      "liveEditsHeartbeat": "?action=live-edits-heartbeat"
+    "editorScannerEnabled": true,
+    "kiCadScannerEnabled": true,
+    "editorScannerIntervalMs": 1000,
+    "kiCadScannerIntervalMs": 1000
+  },
+
+  "logger": {
+    "enabled": true,
+    "errorEnabled": true,
+    "warnEnabled": true,
+    "infoEnabled": true,
+    "debugEnabled": true
+  },
+
+  "osNotifications": {
+    "enabled": true,
+    "logger": {
+      "enabled": true,
+      "errorEnabled": true,
+      "warnEnabled": true,
+      "infoEnabled": false
+    },
+    "git": {
+      "enabled": true,
+      "push": {
+        "onSuccess": true,
+        "onFailure": true
+      },
+      "pull": {
+        "onSuccess": true,
+        "onFailure": true,
+        "onSkippedDueToDirty": true
+      }
+    },
+    "onInitialization": true
+  },
+
+  "ui": {
+    "overlay": {
+      "enabled": true,
+      "startVisible": true,
+      "allowHide": true
+    },
+    "tray": {
+      "enabled": true,
+      "showOverlayMenuItem": true
     }
   }
+
 }

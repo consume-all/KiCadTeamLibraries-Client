@@ -3,15 +3,20 @@ import psutil
 from ...domain.events import EndpointAppeared, EndpointVanished
 from ..system.background_task import BackgroundTask
 
-class EndpointDetector:
+from ...config.models import KiCadSettings
+
+class KiCadDetector:
     """
     Ultra-light KiCad presence detector for Windows.
     """
 
-    def __init__(self, hub, log, interval: float = 1.0):
+    def __init__(self, hub, log, settings: KiCadSettings):
+        if not isinstance(settings, KiCadSettings):
+            raise ValueError("'settings' must be of type 'KiCadSettings'")
+
         self._hub = hub
         self._log = log
-        self._interval = float(interval)
+        self._interval = float(settings.kicad_scanner_interval_ms) / 1000.0
 
         self._is_up = False
         self._want_state = None
@@ -21,20 +26,20 @@ class EndpointDetector:
         self._name_candidates = ("kicad.exe", "kicad")
 
         self._task = BackgroundTask(
-            name = "EndpointDetector",
-            interval = float(self._interval),
+            name = "KiCadDetector",
+            interval = self._interval,
             log = self._log,
             tick = self._tick
         )
 
     # ---------- lifecycle ----------
     def start(self):
-        self._log.info("Endpoint", "Detector_Started", {})
+        self._log.info("KiCadDetector", "Detector_Started", {})
         self._task.start()
 
     def stop(self):
         self._task.stop()
-        self._log.info("Endpoint", "Detector_Stopped", {})
+        self._log.info("KiCadDetector", "Detector_Stopped", {})
 
     # ---------- internals ----------
     def _tick(self):
@@ -51,14 +56,14 @@ class EndpointDetector:
             if self._confirm_count >= 2 and self._is_up != self._want_state:
                 self._is_up = self._want_state
                 if self._is_up:
-                    self._log.info("Endpoint", "Appeared", {"path": ""})
+                    self._log.info("KiCad", "Appeared", {"path": ""})
                     self._hub.publish(EndpointAppeared(path=""))
                 else:
-                    self._log.info("Endpoint", "Vanished", {})
+                    self._log.info("KiCad", "Vanished", {})
                     self._hub.publish(EndpointVanished())
 
         except Exception as e:
-            self._log.error("Endpoint", f"Detector_Error: {e}", {})
+            self._log.error("KiCadDetector", f"Detector_Error: {e}", {})
 
     def _is_kicad_running(self) -> bool:
         # Cheap scan over process names; ignore access denied.

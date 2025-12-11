@@ -1,6 +1,7 @@
 import threading
 from typing import Callable, Optional
 
+#ToDo: Change interval from float to int (from seconds to milliseconds) and update related code
 class BackgroundTask:
     def __init__(self, name: str, interval: float, log, tick: Callable[[], None]):
         self._name = name

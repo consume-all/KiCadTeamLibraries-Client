@@ -5,6 +5,8 @@ from PySide6.QtCore import Qt, QTimer, QPoint, Signal, Slot, QThread, QObject, Q
 from PySide6.QtGui import QGuiApplication, QCursor
 from PySide6.QtWidgets import QWidget, QVBoxLayout, QLabel, QPushButton, QFrame, QApplication, QHBoxLayout
 
+from ..config.models import OverlaySettings
+
 from ..infrastructure.system.settings_opener import open_settings_in_editor
 
 class Overlay(QWidget):
@@ -20,8 +22,15 @@ class Overlay(QWidget):
     _sig_show = Signal(object, object)   # (info: Optional[Dict], pos: Optional[QPoint])
     _sig_hide = Signal()
 
-    def __init__(self):
+    def __init__(self, settings: OverlaySettings):
         super().__init__(None)
+
+        # Settings
+        if not isinstance(settings, OverlaySettings):
+            raise ValueError("'settings' must be of type 'UiSettings'")
+        self._settings = settings
+        self._enabled = settings.enabled
+
         # Drag state
         self._drag_active = False
         self._drag_offset = QPoint(0, 0)
@@ -107,6 +116,8 @@ class Overlay(QWidget):
     # ---------- public API (thread-safe entry points) ----------
     def show_overlay(self, info: Optional[Dict] = None, pos: Optional[QPoint] = None) -> None:
         """Thread-safe: may be called from any thread."""
+        if not self._enabled:
+            return
         if self._on_gui_thread():
             self._show_impl(info, pos)
         else:
@@ -114,6 +125,8 @@ class Overlay(QWidget):
 
     def hide_overlay(self) -> None:
         """Thread-safe: may be called from any thread."""
+        if not self._settings.allow_hide:
+            return
         if self._on_gui_thread():
             self._hide_impl()
         else:

@@ -9,36 +9,14 @@ from ..domain.events import (
 )
 from ..domain.git_status import GitStatus, GitState
 from KiCadTeamLibrariesClient.infrastructure.git.repo_status_poller import RepoStatusPoller
-from KiCadTeamLibrariesClient.config.loader import load_typed_settings
 from KiCadTeamLibrariesClient.config.models import Settings
 
 from pathlib import Path
 
 from KiCadTeamLibrariesClient.infrastructure.git.automation.auto_versioner import AutoVersioner
 from KiCadTeamLibrariesClient.infrastructure.git.automation.auto_commit_message import AutoCommitMessageBuilder
-from KiCadTeamLibrariesClient.infrastructure.git.automation.auto_git_scheduler import AutoGitScheduler
-from KiCadTeamLibrariesClient.infrastructure.git.automation.auto_git_runner import AutoGitRunner
-
-
-# class _GitOpResultDispatcher(QObject):
-#     """
-#     Lives on the GUI thread.
-
-#     Worker thread emits sig_show(op, success, message), Qt delivers it
-#     to _on_show on the GUI thread (QueuedConnection by default).
-#     """
-
-#     sig_show = Signal(str, bool, str)  # op, success, message
-
-#     def __init__(self, orchestrator: "Orchestrator") -> None:
-#         QObject.__init__(self)
-#         self._orchestrator = orchestrator
-#         self.sig_show.connect(self._on_show)
-
-#     @Slot(str, bool, str)
-#     def _on_show(self, op: str, success: bool, message: str) -> None:
-#         # Delegate to Orchestrator's GUI-thread handler.
-#         self._orchestrator._show_git_result(op, success, message)
+from KiCadTeamLibrariesClient.infrastructure.git.automation.auto_push_scheduler import AutoPushScheduler
+from KiCadTeamLibrariesClient.infrastructure.git.automation.auto_push_runner import AutoPushRunner
 
 
 class Orchestrator:
@@ -52,27 +30,25 @@ class Orchestrator:
       - Handle explicit HUD actions (Pull / Push).
     """
 
-    def __init__(self, sv):
+    def __init__(self, sv, settings: Settings):
         self.sv = sv
         self._connected = False      # logical "ConnectedToKiCad" state
         self._frozen = False
-
-        self._settings: Settings = load_typed_settings()
-
+        self._settings = settings
 
 
         # --- auto-git pipeline setup ---
-        repo_root = Path(self._settings.git.repository.local_path)
+        repo_root = settings.git.repository.local_path
 
         self._auto_versioner = AutoVersioner(repo_root)
         self._commit_message_builder = AutoCommitMessageBuilder()
 
-        auto_git_runner = AutoGitRunner(repo_root)
+        auto_git_runner = AutoPushRunner(repo_root)
 
-        self._auto_git_scheduler = AutoGitScheduler(
+        self._auto_git_scheduler = AutoPushScheduler(
             runner = auto_git_runner,
-            log = self.sv.log,
-            interval = 1.0,
+            logger = self.sv.log,
+            git_settings = settings.git,
             on_background_task_fail = self._on_auto_git_failure
         )
 
@@ -85,19 +61,8 @@ class Orchestrator:
             except Exception:
                 pass
 
-        # # Track in-progress git operations by name ("pull", "push")
-        # self._op_in_progress = {
-        #     "pull": False,
-        #     "push": False,
-        # }
-
-        # Dispatcher is created on GUI thread (same place Orchestrator is constructed)
-        # so its slot will always run on GUI thread.
-        # self._git_dispatcher = _GitOpResultDispatcher(self)
-
-        # Prepare poller; do NOT start yet.
         try:
-            self._repo_poller = RepoStatusPoller(self.sv.log, self._on_repo_status)
+            self._repo_poller = RepoStatusPoller(self.sv.log, self._settings.git, self._on_repo_status)
         except Exception:
             self._repo_poller = None
             try:
@@ -108,46 +73,6 @@ class Orchestrator:
                 )
             except Exception:
                 pass
-
-        # Wire "Pull" button intent from overlay -> orchestrator.
-        # try:
-        #     # Overlay must define: _sig_pull_requested = Signal()
-        #     self.sv.overlay._sig_pull_requested.connect(self._on_pull_requested)
-        #     self.sv.log.info(
-        #         "repo_pull",
-        #         "pull_signal_connected",
-        #         {},
-        #     )
-        # except Exception:
-        #     try:
-        #         self.sv.log.info(
-        #             "repo_pull",
-        #             "pull_signal_connect_failed",
-        #             {},
-        #         )
-        #     except Exception:
-        #         pass
-
-        # # Wire "Push" button intent from overlay -> orchestrator.
-        # try:
-        #     # Overlay must define: _sig_push_requested = Signal()
-        #     self.sv.overlay._sig_push_requested.connect(self._on_push_requested)
-        #     self.sv.log.info(
-        #         "repo_push",
-        #         "push_signal_connected",
-        #         {},
-        #     )
-        # except Exception:
-        #     try:
-        #         self.sv.log.info(
-        #             "repo_push",
-        #             "push_signal_connect_failed",
-        #             {},
-        #         )
-        #     except Exception:
-        #         pass
-
-    # ---------- repo status handling (callback from background thread) ----------
 
     def _on_repo_status(self, status: GitStatus) -> None:
         """
@@ -219,194 +144,6 @@ class Orchestrator:
         except Exception:
             pass
 
-    # ---------- generic git op pipeline (pull/push) ----------
-
-    # def _start_git_op(self, op: str, func, thread_name: str) -> None:
-    #     """
-    #     Shared entry point for git operations.
-
-    #     op: "pull" or "push"
-    #     func: callable returning (success: bool, message: str)
-    #     thread_name: name for the worker thread
-    #     """
-    #     if self._op_in_progress.get(op, False):
-    #         try:
-    #             self.sv.log.info(
-    #                 "repo_{0}".format(op),
-    #                 "ignored_already_in_progress",
-    #                 {},
-    #             )
-    #         except Exception:
-    #             pass
-    #         return
-
-    #     self._op_in_progress[op] = True
-
-    #     try:
-    #         self.sv.log.info(
-    #             "repo_{0}".format(op),
-    #             "requested",
-    #             {},
-    #         )
-    #     except Exception:
-    #         pass
-
-    #     t = threading.Thread(
-    #         target=self._run_git_worker,
-    #         name=thread_name,
-    #         daemon=True,
-    #         args=(op, func),
-    #     )
-    #     t.start()
-
-    # def _run_git_worker(self, op: str, func) -> None:
-    #     """
-    #     Background-thread body: call func() and emit result via dispatcher
-    #     (Qt will deliver on GUI thread).
-    #     """
-    #     try:
-    #         try:
-    #             self.sv.log.info(
-    #                 "repo_{0}".format(op),
-    #                 "worker_start",
-    #                 {},
-    #             )
-    #         except Exception:
-    #             pass
-
-    #         success, message = func()
-
-    #         try:
-    #             self.sv.log.info(
-    #                 "repo_{0}".format(op),
-    #                 "worker_done",
-    #                 {"success": bool(success)},
-    #             )
-    #         except Exception:
-    #             pass
-
-    #     except Exception as exc:
-    #         success = False
-    #         message = "Unexpected error in repo_{0}: {1}".format(op, exc)
-    #         try:
-    #             self.sv.log.error(
-    #                 "repo_{0}".format(op),
-    #                 "worker_exception",
-    #                 {"error": str(exc)},
-    #             )
-    #         except Exception:
-    #             pass
-
-    #     # Emit to dispatcher; Qt queues this to GUI thread.
-    #     try:
-    #         self._git_dispatcher.sig_show.emit(op, bool(success), message)
-    #     except Exception:
-    #         # In absolute worst case, if dispatcher fails, at least unlock.
-    #         self._op_in_progress[op] = False
-    #         try:
-    #             self.sv.log.error(
-    #                 "repo_{0}".format(op),
-    #                 "dispatcher_emit_failed",
-    #                 {},
-    #             )
-    #         except Exception:
-    #             pass
-
-    # def _show_git_result(self, op: str, success: bool, message: str) -> None:
-    #     """
-    #     Runs on the GUI thread. Shows dialog and clears in-progress flag.
-    #     """
-    #     # Titles & log prefixes per operation
-    #     op = (op or "").strip().lower()
-    #     if op not in ("pull", "push"):
-    #         op = "pull"  # fallback
-
-    #     if op == "pull":
-    #         title_ok = "KiCad Libraries Updated"
-    #         title_err = "KiCad Library Pull Failed"
-    #     else:
-    #         title_ok = "KiCad Libraries Pushed"
-    #         title_err = "KiCad Library Push Failed"
-
-    #     log_prefix = "repo_{0}".format(op)
-
-    #     try:
-    #         if success:
-    #             try:
-    #                 QMessageBox.information(
-    #                     self.sv.overlay,
-    #                     title_ok,
-    #                     message,
-    #                 )
-    #             except Exception:
-    #                 try:
-    #                     self.sv.log.info(
-    #                         log_prefix,
-    #                         "succeeded_no_dialog",
-    #                         {},
-    #                     )
-    #                 except Exception:
-    #                     pass
-
-    #             try:
-    #                 self.sv.log.info(
-    #                     log_prefix,
-    #                     "succeeded",
-    #                     {},
-    #                 )
-    #             except Exception:
-    #                 pass
-    #         else:
-    #             try:
-    #                 QMessageBox.critical(
-    #                     self.sv.overlay,
-    #                     title_err,
-    #                     message,
-    #                 )
-    #             except Exception:
-    #                 try:
-    #                     self.sv.log.error(
-    #                         log_prefix,
-    #                         "failed_no_dialog",
-    #                         {"message": message},
-    #                     )
-    #                 except Exception:
-    #                     pass
-
-    #             try:
-    #                 self.sv.log.error(
-    #                     log_prefix,
-    #                     "failed",
-    #                     {"message": message},
-    #                 )
-    #             except Exception:
-    #                 pass
-    #     finally:
-    #         self._op_in_progress[op] = False
-
-    # ---------- pull/push public hooks from overlay ----------
-
-    # def _on_pull_requested(self) -> None:
-    #     """
-    #     Invoked when the overlay's Pull button is clicked.
-    #     """
-    #     self._start_git_op(
-    #         op="pull",
-    #         func=repo_puller.pull_once,
-    #         thread_name="RepoPullerThread",
-    #     )
-
-    # def _on_push_requested(self) -> None:
-    #     """
-    #     Invoked when the overlay's Push button is clicked.
-    #     """
-    #     self._start_git_op(
-    #         op="push",
-    #         func=repo_pusher.push_once,
-    #         thread_name="RepoPusherThread",
-    #     )
-
-    # ---------- event handlers ----------
     def on_save_event(self, save_event) -> None:
         """
         Called by AutoSaveRouter when a part is saved in KiCad.
@@ -547,7 +284,7 @@ class Orchestrator:
         self._stop_repo_poller()
 
         try:
-            if hasattr(self, "_auto_git_scheduler") and isinstance(self._auto_git_scheduler, AutoGitScheduler):
+            if hasattr(self, "_auto_git_scheduler") and isinstance(self._auto_git_scheduler, AutoPushScheduler):
                 self._auto_git_scheduler.stop()
                 self.sv.log.info("auto_git", "scheduler_stopped", {})
         except Exception:

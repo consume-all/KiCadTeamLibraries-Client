@@ -2,10 +2,11 @@ from __future__ import annotations
 
 from typing import Callable
 
-from ...config.loader import get_repo_poll_interval_seconds
 from .remote_checker import check_remote_status
 from ...domain.git_status import GitStatus
 from ..system.background_task import BackgroundTask
+from ...config.models import GitSettings
+from ..system.logger import Logger
 
 class RepoStatusPoller(object):
     """
@@ -13,13 +14,13 @@ class RepoStatusPoller(object):
     and reports a GitStatus snapshot via a callback.
     """
 
-    def __init__(self, log, on_status: Callable[[GitStatus], None]) -> None:
-        if on_status is None:
-            raise ValueError("on_status callback must not be None.")
+    def __init__(self, log: Logger, git_settings: GitSettings, on_status: Callable[[GitStatus], None]) -> None:
+        if not callable(GitStatus):
+            raise ValueError("'on_status' must be callable and accept an object of type 'GitStatus' as an argument")
 
         self._on_status = on_status
         self._log = log
-        self._interval = float(get_repo_poll_interval_seconds())
+        self._interval = float(git_settings.fetch_interval_ms) / 1000 # milliseconds --> seconds
         self._task = BackgroundTask(
             name = "RepoStatusPoller",
             interval = self._interval,
